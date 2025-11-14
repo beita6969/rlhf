@@ -1,0 +1,295 @@
+# AFlow-ROLL Online Training Configuration
+#
+# KEY DIFFERENCE from new repo (static offline learning):
+# - new repo: Uses pre-computed workflow data with PerformanceGainRewardWorker
+# - ours: Uses raw problem data with OnlineWorkflowRewardWorker
+#
+# Online Learning Flow:
+# 1. Qwen3-8B generates workflow specification
+# 2. AFlow executes workflow with 4omini
+# 3. Evaluate answer vs ground truth
+# 4. Compute reward: r = 10*accuracy + 1*validity - 0.1*complexity
+# 5. GRPO updates Qwen3-8B
+
+# Hydra Configuration
+hydra:
+  run:
+    dir: .
+  output_subdir: null
+
+# Global Settings
+exp_name: "qwen3-8b-aflow-online-grpo"
+seed: 42
+logging_dir: ./output/logs
+output_dir: ./output
+
+# Checkpoint Configuration
+checkpoint_config:
+  type: file_system
+  output_dir: ./output/checkpoints/${exp_name}
+
+# Tracking
+track_with: tensorboard
+tracker_kwargs:
+  log_dir: ./output/tensorboard/${exp_name}
+
+# GPU Configuration (Single A100 80GB)
+num_gpus_per_node: 1
+
+# Training Configuration
+max_steps: 10  # Quick test with 10 steps
+save_steps: 5
+logging_steps: 1
+eval_steps: 5
+resume_from_checkpoint: false
+
+# Rollout Configuration
+rollout_batch_size: 4  # Small batch for online evaluation (expensive)
+prompt_length: 3072
+response_length: 3072  # ⚠️ V2: Need 3072 for complete Python Workflow code (not XML!)
+
+# GRPO Configuration (Group Relative Policy Optimization)
+num_return_sequences_in_group: 2  # Generate 2 workflows per problem for comparison
+ppo_epochs: 1
+adv_estimator: "grpo"  # Use GRPO for stable training
+
+# Advanced Settings
+gamma: 1.0
+lambd: 0.95
+
+# Clipping
+value_clip: 0.5
+reward_clip: 15.0  # Higher clip for our reward range (max ~10)
+advantage_clip: 3.0
+dual_clip_loss: true
+pg_clip: 0.2
+pg_clip_low: 0.2
+pg_clip_high: 0.2
+
+# Normalization (GRPO specific)
+norm_mean_type: "group"  # GRPO uses group normalization
+norm_std_type: "group"
+
+# PPO Settings
+importance_sampling: "token"
+use_pg_clip_range: false
+
+# Loss Configuration
+loss_agg_mode: "seq-mean-token-sum"  # Fixed: correct ROLL format
+rl_loss_coef: 1.0
+use_kl_loss: false
+init_kl_coef: 0.0
+entropy_loss_coef: 0.0
+
+# Data Masking
+max_len_mask: true
+difficulty_mask: false
+error_max_len_clip: false
+
+# Data Weighting
+difficulty_loss_weight: false
+length_loss_weight: false
+
+# Reward
+add_token_level_kl: false
+
+# Advantage
+whiten_advantages: true
+whiten_rewards: false
+
+# Model Configuration
+pretrain: Qwen/Qwen3-8B-Instruct  # Or Qwen2.5-7B-Instruct
+reward_pretrain: ${pretrain}
+
+# LoRA Configuration (for memory efficiency)
+lora_target: o_proj,q_proj,k_proj,v_proj
+lora_rank: 32
+lora_alpha: 32
+
+# Validation Configuration
+validation:
+  data_args:
+    template: qwen2_5
+    file_name:
+      - data_v2/val_data.jsonl  # V2: Contains baseline workflow code
+    preprocessing_num_workers: ~
+  generating_args:
+    max_new_tokens: ${response_length}
+    top_p: 0.8
+    top_k: 50
+    num_beams: 1
+    temperature: 0.7
+    num_return_sequences: 1
+
+# ===================================================================
+# ACTOR TRAINING CONFIGURATION (Qwen3-8B with LoRA)
+# ===================================================================
+actor_train:
+  num_workers: 1
+  num_gpus_per_worker: 1  # 1 full GPU for training
+
+  model_args:
+    model_name_or_path: ${pretrain}
+    lora_target: ${lora_target}
+    lora_rank: ${lora_rank}
+    lora_alpha: ${lora_alpha}
+    disable_gradient_checkpointing: false
+    dtype: bf16
+    model_type: ~
+
+  training_args:
+    learning_rate: 5.0e-7  # Lower LR for online learning
+    weight_decay: 0
+    per_device_train_batch_size: 1
+    gradient_accumulation_steps: 8  # Effective batch = 4 * 2 * 8 = 64
+    warmup_steps: 10
+    num_train_epochs: 50
+    max_grad_norm: 1.0
+    logging_steps: ${logging_steps}
+    save_steps: ${save_steps}
+
+  data_args:
+    template: qwen2_5
+    file_name:
+      - data_v2/train_data.jsonl  # V2: Contains baseline workflow code  # Our prepared data (11K samples)
+    domain_interleave_probs:
+      math_rule: 0.3  # 30% math problems
+      "": 0.7  # 70% other problems (empty string is the domain for most samples)
+    dataset_dir: .
+    messages: messages
+    interleave_probs: "1.0"
+    preprocessing_num_workers: ~
+
+  strategy_args:
+    strategy_name: deepspeed_train
+    strategy_config:
+      zero_optimization:
+        stage: 3  # Stage 3 for better memory efficiency
+        overlap_comm: true
+        contiguous_gradients: true
+        reduce_bucket_size: 5.0e8
+        allgather_bucket_size: 5.0e8
+        cpu_offload: true  # Enable CPU offloading to save GPU memory
+      gradient_accumulation_steps: ${actor_train.training_args.gradient_accumulation_steps}
+      train_micro_batch_size_per_gpu: ${actor_train.training_args.per_device_train_batch_size}
+      gradient_clipping: ${actor_train.training_args.max_grad_norm}
+      bf16:
+        enabled: true
+      zero_allow_untested_optimizer: true
+
+# ===================================================================
+# ACTOR INFERENCE CONFIGURATION (vLLM for fast generation)
+# ===================================================================
+actor_infer:
+  num_workers: 1
+  num_gpus_per_worker: 0  # Use CPU inference (HuggingFace)
+
+  model_args:
+    model_name_or_path: ${pretrain}
+    lora_target: ${lora_target}
+    lora_rank: ${lora_rank}
+    lora_alpha: ${lora_alpha}
+    dtype: bf16
+    model_type: ~
+
+  strategy_args:
+    strategy_name: hf_infer  # Use HuggingFace instead of vLLM for CPU inference
+
+  generating_args:
+    max_new_tokens: ${response_length}
+    top_p: 0.8
+    top_k: 50
+    temperature: 0.7
+    num_return_sequences: ${num_return_sequences_in_group}
+
+# ===================================================================
+# REFERENCE MODEL CONFIGURATION (for KL divergence)
+# ===================================================================
+# DISABLED: Not needed since use_kl_loss: false
+# reference:
+#   num_workers: 1
+#   num_gpus_per_worker: 0.2  # 20% GPU for reference (shared GPU setup)
+#
+#   model_args:
+#     model_name_or_path: ${pretrain}
+#     dtype: bf16
+#     model_type: ~
+#
+#   strategy_args:
+#     strategy_name: megatron_infer
+#     megatron_config:
+#       tensor_model_parallel_size: 1
+
+# ===================================================================
+# REWARD WORKER CONFIGURATION V2 (CRITICAL: Dynamic Python Workflow Execution)
+# ===================================================================
+# V2 CHANGES:
+# - Qwen3-8B generates complete Python Workflow class code (not simple XML!)
+# - Uses WorkflowCodeGenerator for dynamic import and execution
+# - Supports full Python control flow (for/while/if-else)
+# - Response length: 3072 tokens (for complete code)
+rewards:
+  workflow_online:  # Multi-domain online workflow evaluation
+    worker_cls: "core.online_workflow_reward_worker_v2.OnlineWorkflowRewardWorker"
+
+    num_workers: 1
+    num_cpus_per_worker: 2  # Reduce CPU usage to fit available resources
+
+    # Reward weights (r = α*accuracy + β*validity - γ*complexity)
+    reward_alpha: 10.0   # Accuracy weight (most important)
+    reward_beta: 1.0     # Validity weight
+    reward_gamma: 0.1    # Complexity penalty
+
+    # LLM configuration for 4omini
+    # Used by: AFlow workflow execution AND LLM Judge evaluator
+    llm_model: "gpt-4o-mini"
+    llm_api_key: ${oc.env:OPENAI_API_KEY}
+    llm_base_url: "https://api.openai.com/v1"
+    llm_temperature: 0.7
+    llm_top_p: 0.9
+
+    # Model args (for tokenizer)
+    model_args:
+      pretrain: ${pretrain}
+
+# ===================================================================
+# DOMAIN INTERLEAVE CONFIGURATION
+# ===================================================================
+# Map reward domain to data domain
+domain_interleave_probs:
+  math_rule: 0.3
+  "": 0.7
+
+# ===================================================================
+# NOTES
+# ===================================================================
+# 1. Multi-Domain Evaluation (NEW!):
+#    - Automatically selects evaluator based on data "tag" field
+#    - Supported tags and their evaluators:
+#      * deepmath_103k, MATH-500, OlympiadBench, aime → Math (29.5%)
+#      * crossthinkqa → CrossThinkQA (21.3%)
+#      * RLVR → LLM Judge (17.6%, uses extra API calls)
+#      * KodCode → Code Sandbox (16.9%)
+#      * ifeval → IFEval (14.5%)
+#      * gpqa_diamond_boxed → GPQA (1.7%)
+#
+# 2. Online Learning: Each step involves real workflow execution and evaluation
+#    - This is SLOW but gives true learning signal
+#    - Expect ~5-10 min per step (varies by evaluation type)
+#    - Code evaluation is fastest, LLM judge is slowest
+#
+# 3. Scaling:
+#    - Increase rollout_batch_size for more samples
+#    - Increase num_return_sequences_in_group for better GRPO
+#
+# 4. Cost (100 steps test):
+#    - Workflow execution (4omini): 800 workflows × $0.015 = ~$12
+#    - LLM Judge (17.6%): 141 extra API calls × $0.01 = ~$1.5
+#    - Total: ~$15-20
+#    - Full training (1000 steps): ~$150-200
+#
+# 5. Performance:
+#    - Start with 10 steps to validate
+#    - Test with 100 steps
+#    - Full training: 500-1000 steps
+#    - Monitor reward trends in TensorBoard

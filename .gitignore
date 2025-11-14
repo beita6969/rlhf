@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Training outputs (keep structure but exclude logs)
+output/logs/*.log
+output/checkpoints/*
+output/tensorboard/*
+*.log
+
+# Temporary files
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Virtual environments
+venv/
+env/
+ENV/
+
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# Ray temp files
+/tmp/
+
+# Keep data_v2 directory and its contents (important!)
+!data_v2/
+!data_v2/*.jsonl

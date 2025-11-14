@@ -1,0 +1,56 @@
+2025-11-13 17:11:23.069037: I tensorflow/core/util/port.cc:153] oneDNN custom operations are on. You may see slightly different numerical results due to floating-point round-off errors from different computation orders. To turn them off, set the environment variable `TF_ENABLE_ONEDNN_OPTS=0`.
+2025-11-13 17:11:23.088225: E external/local_xla/xla/stream_executor/cuda/cuda_fft.cc:467] Unable to register cuFFT factory: Attempting to register factory for plugin cuFFT when one has already been registered
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+E0000 00:00:1763053883.111645   56828 cuda_dnn.cc:8579] Unable to register cuDNN factory: Attempting to register factory for plugin cuDNN when one has already been registered
+E0000 00:00:1763053883.118257   56828 cuda_blas.cc:1407] Unable to register cuBLAS factory: Attempting to register factory for plugin cuBLAS when one has already been registered
+W0000 00:00:1763053883.135726   56828 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+W0000 00:00:1763053883.135756   56828 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+W0000 00:00:1763053883.135758   56828 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+W0000 00:00:1763053883.135759   56828 computation_placer.cc:177] computation placer already registered. Please check linkage and avoid linking the same target more than once.
+2025-11-13 17:11:23.141135: I tensorflow/core/platform/cpu_feature_guard.cc:210] This TensorFlow binary is optimized to use available CPU instructions in performance-critical operations.
+To enable the following instructions: AVX2 AVX512F AVX512_VNNI FMA, in other operations, rebuild TensorFlow with the appropriate compiler flags.
+/home/claude-user/.local/lib/python3.12/site-packages/hydra/experimental/initialize.py:43: UserWarning: hydra.experimental.initialize() is no longer experimental. Use hydra.initialize()
+  deprecation_warning(message=message)
+/home/claude-user/.local/lib/python3.12/site-packages/hydra/experimental/initialize.py:45: UserWarning: 
+The version_base parameter is not specified.
+Please specify a compatability version level, or None.
+Will assume defaults for version 1.1
+  self.delegate = real_initialize(
+/home/claude-user/.local/lib/python3.12/site-packages/hydra/experimental/compose.py:25: UserWarning: hydra.experimental.compose() is no longer experimental. Use hydra.compose()
+  deprecation_warning(message=message)
+add logger: log_rank_DRIVER_0_1
+Created or verified log directory: ./output/logs
+Added logging to file: /home/claude-user/aflow-roll-online/output/logs/log_rank_DRIVER_0_1.log
+================================================================================
+AFlow-ROLL Online Training
+================================================================================
+Project root: /home/claude-user/aflow-roll-online
+Config: ['scripts/train_online.py', '--config_path', 'configs', '--config_name', 'online_training']
+================================================================================
+
+Traceback (most recent call last):
+  File "/home/claude-user/aflow-roll-online/scripts/train_online.py", line 55, in <module>
+    roll_main()
+  File "/home/claude-user/ROLL/examples/start_rlvr_pipeline.py", line 23, in main
+    cfg = compose(config_name=args.config_name)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/claude-user/.local/lib/python3.12/site-packages/hydra/experimental/compose.py", line 26, in compose
+    return real_compose(
+           ^^^^^^^^^^^^^
+  File "/home/claude-user/.local/lib/python3.12/site-packages/hydra/compose.py", line 38, in compose
+    cfg = gh.hydra.compose_config(
+          ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/claude-user/.local/lib/python3.12/site-packages/hydra/_internal/hydra.py", line 594, in compose_config
+    cfg = self.config_loader.load_configuration(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/claude-user/.local/lib/python3.12/site-packages/hydra/_internal/config_loader_impl.py", line 142, in load_configuration
+    return self._load_configuration_impl(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/claude-user/.local/lib/python3.12/site-packages/hydra/_internal/config_loader_impl.py", line 243, in _load_configuration_impl
+    self.ensure_main_config_source_available()
+  File "/home/claude-user/.local/lib/python3.12/site-packages/hydra/_internal/config_loader_impl.py", line 129, in ensure_main_config_source_available
+    self._missing_config_error(
+  File "/home/claude-user/.local/lib/python3.12/site-packages/hydra/_internal/config_loader_impl.py", line 102, in _missing_config_error
+    raise MissingConfigException(
+hydra.errors.MissingConfigException: Primary config directory not found.
+Check that the config directory '/home/claude-user/ROLL/examples/configs' exists and readable
